@@ -305,6 +305,14 @@ pub struct Settings {
     /// anywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_directories: Vec<std::path::PathBuf>,
+    /// Text added to the end of the agent's own system prompt, such as
+    /// what the host is and which tools it gives the agent; the agent's
+    /// built-in prompt stays. Claude Code and Pi are given it with
+    /// `--append-system-prompt`, Codex as the thread's developer
+    /// instructions. ACP agents have no system prompt: a new session sends it
+    /// once, as a leading text block of its first prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append_system_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
