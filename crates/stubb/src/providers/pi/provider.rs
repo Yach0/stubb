@@ -407,6 +407,22 @@ pub(super) async fn apply_model_settings(
         let Some((provider, id)) = model.split_once('/') else {
             return Err(invalid("expected <provider>/<model id>".to_owned()));
         };
+        if let Some(effort) = effort {
+            let catalog = process
+                .command(json!({ "type": "get_available_models" }), timeout)
+                .await?;
+            let next = catalog["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|candidate| model_id(candidate) == model);
+            if let Some(next) = next
+                && effort != "off"
+                && !thinking_levels(next).iter().any(|level| level.id == effort)
+            {
+                return Err(invalid_effort(effort));
+            }
+        }
         let set = json!({ "type": "set_model", "provider": provider, "modelId": id });
         process
             .command(set, timeout)
@@ -422,11 +438,7 @@ pub(super) async fn apply_model_settings(
             .await?;
         let levels = levels.get("levels").and_then(Value::as_array);
         if !levels.into_iter().flatten().any(|level| level == effort) {
-            return Err(Error::InvalidSetting {
-                setting: "effort",
-                value: effort.to_owned(),
-                reason: "the model does not support this thinking level".to_owned(),
-            });
+            return Err(invalid_effort(effort));
         }
         process
             .command(
@@ -439,6 +451,14 @@ pub(super) async fn apply_model_settings(
         state = process.command(get_state, timeout).await?;
     }
     Ok(state)
+}
+
+fn invalid_effort(effort: &str) -> Error {
+    Error::InvalidSetting {
+        setting: "effort",
+        value: effort.to_owned(),
+        reason: "the model does not support this thinking level".to_owned(),
+    }
 }
 
 /// `pi --version`, e.g. `1.0.2`.
@@ -585,6 +605,7 @@ while IFS= read -r line; do
     case "$line" in
       *'"get_state"'*) data='{"model":{"provider":"fixture","id":"'"$model"'","reasoning":true,"contextWindow":1000}}' ;;
       *'"set_model"'*'"second"'*|*'"second"'*'"set_model"'*) model=second; touch model; data='{}' ;;
+      *'"get_available_models"'*) data='{"models":[{"provider":"fixture","id":"second","reasoning":true,"thinkingLevelMap":{"minimal":null,"medium":null,"high":null}}]}' ;;
       *'"get_available_thinking_levels"'*) data='{"levels":["off","low"]}' ;;
       *'"set_thinking_level"'*) touch effort; data='{}' ;;
       *) exit 1 ;;
@@ -604,6 +625,19 @@ done
             })
             .await
             .unwrap();
+        assert!(matches!(
+            live.set_model_settings(session::ModelSettings {
+                model: Some("fixture/second".into()),
+                effort: Some("high".into()),
+                ..Default::default()
+            })
+            .await,
+            Err(Error::InvalidSetting {
+                setting: "effort",
+                ..
+            })
+        ));
+        assert!(!cwd.join("model").exists());
         live.set_model_settings(session::ModelSettings {
             model: Some("fixture/second".into()),
             effort: Some("low".into()),
