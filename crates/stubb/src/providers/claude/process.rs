@@ -535,6 +535,15 @@ impl Shared {
             }
             Some("keep_alive") => {}
             _ => {
+                if message["type"] == "assistant" && message.pointer("/message/usage").is_some() {
+                    self.observation.announce(session::Event::Raw {
+                        name: "claude/native_usage".into(),
+                        payload: json!({"message": {
+                            "id": message["message"]["id"], "model": message["message"]["model"],
+                            "usage": message["message"]["usage"],
+                        }}),
+                    });
+                }
                 self.observation.message(&message);
             }
         }
@@ -982,6 +991,27 @@ mod tests {
             }
             panic!("the fake claude received no reply");
         }
+    }
+
+    #[tokio::test]
+    async fn native_usage_omits_the_assistant_message_content() {
+        let mut fake = Fake::start("", true);
+        let assistant = json!({"type":"assistant","message":{
+            "id":"message","model":"fixture","usage":{"cache_read_input_tokens":42},
+            "content":[{"type":"text","text":"private transcript"}]
+        }});
+        fake.process.shared.dispatch(&assistant.to_string()).await;
+        loop {
+            if let Event::Raw { name, payload } = fake.next().await
+                && name == "claude/native_usage"
+            {
+                assert_eq!(payload["message"]["id"], "message");
+                assert_eq!(payload["message"]["usage"]["cache_read_input_tokens"], 42);
+                assert!(payload["message"].get("content").is_none());
+                break;
+            }
+        }
+        fake.process.close().await;
     }
 
     #[tokio::test]
