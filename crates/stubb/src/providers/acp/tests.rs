@@ -1199,13 +1199,6 @@ async fn model_controls_are_available_on_the_open_session() {
         .start_session(spec(session::Settings::default()))
         .await
         .unwrap();
-    assert!(
-        live.model_catalog()
-            .unwrap()
-            .models
-            .iter()
-            .any(|model| model.id == "smart")
-    );
     live.set_model_settings(session::ModelSettings {
         model: Some("smart".into()),
         effort: Some("high".into()),

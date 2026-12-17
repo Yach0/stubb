@@ -21,7 +21,7 @@ impl session::Driver for PiSession {
 
     fn set_model_settings(&self, settings: session::ModelSettings) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            if settings.fast_mode == Some(true) || settings.fast_tier.is_some() {
+            if settings.fast_mode == Some(true) {
                 return Err(Error::Unsupported {
                     operation: "fast_mode",
                 });
