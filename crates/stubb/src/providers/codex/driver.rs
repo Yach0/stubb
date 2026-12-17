@@ -26,6 +26,7 @@ pub(super) struct CodexSession {
     pub(super) overrides: std::sync::Mutex<Option<Permissions>>,
     /// Sent with every turn; see [`super::CodexConfig::reasoning_summary`].
     pub(super) reasoning_summary: Option<String>,
+    pub(super) model_settings: std::sync::Mutex<session::ModelSettings>,
 }
 
 impl CodexSession {
@@ -71,6 +72,11 @@ impl CodexSession {
         skill: Option<&session::Skill>,
     ) -> Result<turn::Receipt> {
         let overrides = self.overrides.lock().expect("overrides lock").take();
+        let model = self
+            .model_settings
+            .lock()
+            .expect("model settings lock")
+            .clone();
         let response: types::TurnStartResponse = self
             .connection
             .request(
@@ -79,6 +85,11 @@ impl CodexSession {
                     approval_policy: overrides.as_ref().and_then(|p| p.approval_policy.clone()),
                     sandbox_policy: overrides.as_ref().and_then(Permissions::turn_sandbox),
                     summary: self.reasoning_summary.as_deref(),
+                    model: model.model,
+                    effort: model.effort,
+                    service_tier: model
+                        .fast_mode
+                        .map(|fast| fast.then(|| model.fast_tier.unwrap_or_else(|| "fast".into()))),
                     thread_id: &self.thread_id,
                     input: input
                         .images
@@ -240,6 +251,24 @@ impl session::Driver for CodexSession {
                     reason: "skill unavailable in this session".into(),
                 })?;
             self.start_turn(input, Some(&skill)).await
+        })
+    }
+
+    fn set_model_settings(&self, settings: session::ModelSettings) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            let mut model = self.model_settings.lock().expect("model settings lock");
+            if settings.model.is_some() {
+                *model = settings;
+                return Ok(());
+            }
+            if settings.effort.is_some() {
+                model.effort = settings.effort;
+            }
+            if settings.fast_mode.is_some() {
+                model.fast_mode = settings.fast_mode;
+                model.fast_tier = settings.fast_tier;
+            }
+            Ok(())
         })
     }
 

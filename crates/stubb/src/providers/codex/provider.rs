@@ -511,6 +511,7 @@ impl Codex {
             request_timeout: self.config.request_timeout,
             overrides: std::sync::Mutex::new(None),
             reasoning_summary: self.config.reasoning_summary.clone(),
+            model_settings: Default::default(),
         };
         Session::new(info, Arc::new(driver))
     }

@@ -58,6 +58,18 @@ impl Skill {
     }
 }
 
+/// Settings to change for subsequent turns.
+///
+/// A Codex model change replaces the cached effort and fast tier. For other
+/// updates, unset fields keep the current value.
+#[derive(Debug, Clone, Default)]
+pub struct ModelSettings {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub fast_mode: Option<bool>,
+    pub fast_tier: Option<String>,
+}
+
 /// A session loaded into a running harness.
 ///
 /// Cloning shares the same session. Dropping every handle does not close the
@@ -202,6 +214,16 @@ impl Session {
     /// pending.
     pub async fn respond(&self, request_id: &str, decision: request::Decision) -> Result<()> {
         self.driver.respond(request_id, decision).await
+    }
+
+    /// Reads the model catalog of the attached session, when provided there.
+    pub fn model_catalog(&self) -> Result<crate::Catalog> {
+        self.driver.model_catalog()
+    }
+
+    /// Changes the model controls available on the attached session.
+    pub async fn set_model_settings(&self, settings: ModelSettings) -> Result<()> {
+        self.driver.set_model_settings(settings).await
     }
 
     /// Detaches from the session. Stored history is kept.

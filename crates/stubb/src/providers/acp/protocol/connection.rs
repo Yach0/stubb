@@ -127,7 +127,8 @@ impl Connection {
             )
             .session(
                 wire::ClientSessionCapabilities::new()
-                    .compaction(wire::CompactionCapabilities::new()),
+                    .compaction(wire::CompactionCapabilities::new())
+                    .config_options(wire::SessionConfigOptionsCapabilities::new()),
             );
         let request =
             wire::InitializeRequest::new(agent_client_protocol::schema::ProtocolVersion::V1)

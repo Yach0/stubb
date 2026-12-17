@@ -662,3 +662,52 @@ async fn invokes_only_catalogued_skills_with_instructions_and_images() {
     session.close().await.unwrap();
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[tokio::test]
+async fn changing_models_clears_the_previous_turn_overrides() {
+    let folder = folder();
+    let codex = provider(&folder, None);
+    let live = codex
+        .start_session(session::Spec {
+            cwd: folder.clone(),
+            settings: session::Settings::default(),
+        })
+        .await
+        .unwrap();
+    live.set_model_settings(session::ModelSettings {
+        model: Some("first".into()),
+        effort: Some("high".into()),
+        fast_mode: Some(true),
+        fast_tier: Some("priority".into()),
+    })
+    .await
+    .unwrap();
+    live.send(crate::turn::Input::text("first")).await.unwrap();
+    live.set_model_settings(session::ModelSettings {
+        model: Some("second".into()),
+        fast_mode: Some(false),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    live.send(crate::turn::Input::text("second")).await.unwrap();
+    let requests = lines(&folder, "requests")
+        .into_iter()
+        .map(|line| serde_json::from_str::<serde_json::Value>(&line).unwrap())
+        .filter(|request| request["method"] == "turn/start")
+        .collect::<Vec<_>>();
+    let [first, second] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(first["params"]["effort"], "high");
+    assert_eq!(first["params"]["serviceTier"], "priority");
+    assert_eq!(second["params"]["model"], "second");
+    assert!(second["params"].get("effort").is_none());
+    assert_eq!(
+        second["params"].get("serviceTier"),
+        Some(&serde_json::Value::Null)
+    );
+    live.close().await.unwrap();
+    codex.shutdown().await;
+    std::fs::remove_dir_all(folder).unwrap();
+}

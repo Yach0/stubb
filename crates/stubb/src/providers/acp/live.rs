@@ -291,6 +291,60 @@ impl session::Driver for AcpSession {
             .ok_or(Error::Unsupported { operation: "modes" })
     }
 
+    fn model_catalog(&self) -> Result<crate::Catalog> {
+        let agent = self.connection.init.agent_info.as_ref();
+        Ok(crate::Catalog {
+            provider: crate::catalog::ProviderInfo {
+                id: agent.map_or_else(|| "acp".into(), |agent| agent.name.clone()),
+                version: agent.map(|agent| agent.version.clone()),
+                user_agent: None,
+            },
+            models: config::models(&self.connection.state.config_options()),
+        })
+    }
+
+    fn set_model_settings(&self, settings: session::ModelSettings) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            for (name, value, category) in [
+                (
+                    "model",
+                    settings.model,
+                    wire::SessionConfigOptionCategory::Model,
+                ),
+                (
+                    "effort",
+                    settings.effort,
+                    wire::SessionConfigOptionCategory::ThoughtLevel,
+                ),
+            ] {
+                let Some(value) = value else { continue };
+                let options = self.connection.state.config_options();
+                let (option, _, choices) = config::select(&options, &category)
+                    .ok_or(Error::Unsupported { operation: name })?;
+                if !choices.iter().any(|choice| choice.value == value) {
+                    return Err(Error::InvalidSetting {
+                        setting: name,
+                        value,
+                        reason: "the agent does not offer this value".into(),
+                    });
+                }
+                let request = wire::SetSessionConfigOptionRequest::new(
+                    self.session_id.clone(),
+                    option.id.clone(),
+                    wire::SessionConfigValueId::new(value),
+                );
+                let response = self
+                    .connection
+                    .request("session/set_config_option", request, self.request_timeout)
+                    .await?;
+                self.connection
+                    .state
+                    .set_config(None, Some(response.config_options));
+            }
+            Ok(())
+        })
+    }
+
     fn set_mode<'a>(&'a self, mode_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.switch_mode(mode_id))
     }
