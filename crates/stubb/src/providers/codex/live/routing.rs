@@ -104,6 +104,12 @@ impl Router {
             state.metadata(thread);
         }
         let Some(id) = thread_id(params) else {
+            if method == "account/rateLimits/updated" {
+                let event = events::from_notification(method, params.clone());
+                for root in state.roots.values() {
+                    root.emit(event.clone());
+                }
+            }
             return;
         };
         state.loaded.insert(
@@ -151,6 +157,20 @@ impl Router {
         }
         state.reconcile();
         state.deliver(id, events::from_notification(method, params.clone()));
+        let native_name = match method {
+            "thread/tokenUsage/updated" => Some("codex/native_usage"),
+            "error" if params["willRetry"] == true => Some("codex/native_retry"),
+            _ => None,
+        };
+        if let Some(name) = native_name {
+            state.deliver(
+                id,
+                session::Event::Raw {
+                    name: name.into(),
+                    payload: params.clone(),
+                },
+            );
+        }
         // Reads enrich effective model/name/parent metadata without resuming work.
         let ids: Vec<_> = state
             .nodes
@@ -401,6 +421,36 @@ mod tests {
 
     fn drain(records: &mut tokio::sync::broadcast::Receiver<obs::Record>) -> Vec<obs::Record> {
         std::iter::from_fn(|| records.try_recv().ok()).collect()
+    }
+
+    #[test]
+    fn native_account_and_thread_notifications_reach_the_host() {
+        let (router, root, _) = setup();
+        let mut events = root.subscribe();
+        let limits = json!({"rateLimits":{"primary":{"usedPercent":25}}});
+        let usage = json!({"threadId":"root","turnId":"turn","tokenUsage":{"last":{"cachedInputTokens":30}}});
+        let retry = json!({"threadId":"root","turnId":"turn","willRetry":true,"error":{"message":"Reconnecting"}});
+        router.notification("account/rateLimits/updated", &limits);
+        router.notification("thread/tokenUsage/updated", &usage);
+        router.notification("error", &retry);
+        let mut raw = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let session::Event::Raw { name, payload } = event {
+                raw.push((name, payload));
+            }
+        }
+        assert!(
+            raw.contains(&("account/rateLimits/updated".into(), limits)),
+            "{raw:?}"
+        );
+        assert!(
+            raw.contains(&("codex/native_usage".into(), usage)),
+            "{raw:?}"
+        );
+        assert!(
+            raw.contains(&("codex/native_retry".into(), retry)),
+            "{raw:?}"
+        );
     }
 
     #[test]
