@@ -38,6 +38,8 @@ pub struct AcpConfig {
     pub startup_timeout: Duration,
     /// Deadline for other requests, such as changing a setting.
     pub request_timeout: Duration,
+    /// Whether the client accepts ACP read/write requests against its workspace.
+    pub client_file_system: bool,
     /// An `authMethods` id to `authenticate` with after `initialize`, for
     /// agents that require it. See [`Report::auth_methods`](super::Report::auth_methods).
     pub auth_method: Option<String>,
@@ -52,6 +54,7 @@ impl AcpConfig {
             environment: Environment::inherit(),
             startup_timeout: Duration::from_secs(120),
             request_timeout: Duration::from_secs(60),
+            client_file_system: true,
             auth_method: None,
         }
     }
@@ -111,6 +114,7 @@ impl AcpProvider {
             cwd,
             self.config.startup_timeout,
             self.config.auth_method.as_deref(),
+            self.config.client_file_system,
         )
         .await?;
         *self.capabilities.lock().expect("capabilities lock") =
