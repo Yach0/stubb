@@ -193,6 +193,10 @@ impl SessionState {
         events
     }
 
+    pub(super) fn turn_is_active(&self, id: &str) -> bool {
+        self.turn_id.as_deref() == Some(id)
+    }
+
     fn turn(&self) -> String {
         self.turn_id.clone().unwrap_or_default()
     }
