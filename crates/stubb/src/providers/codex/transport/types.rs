@@ -181,6 +181,8 @@ pub(crate) struct ThreadSettingsParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals_reviewer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_policy: Option<crate::providers::codex::ApprovalPolicy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,

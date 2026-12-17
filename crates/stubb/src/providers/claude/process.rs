@@ -162,6 +162,9 @@ impl ClaudeProcess {
         }
         if let Some(mode) = launch.permission_mode {
             command.args(["--permission-mode", mode.as_str()]);
+            if mode == super::PermissionMode::BypassPermissions {
+                command.arg("--allow-dangerously-skip-permissions");
+            }
         }
         if let Some(display) = launch.thinking_display {
             command.args(["--thinking-display", display]);

@@ -14,6 +14,8 @@ pub enum PermissionMode {
     AcceptEdits,
     /// Reads and plans; makes no changes.
     Plan,
+    /// Uses Claude Code automatic approval review.
+    Auto,
     /// Never asks.
     BypassPermissions,
 }
@@ -25,6 +27,7 @@ impl PermissionMode {
             Self::Default => "default",
             Self::AcceptEdits => "acceptEdits",
             Self::Plan => "plan",
+            Self::Auto => "auto",
             Self::BypassPermissions => "bypassPermissions",
         }
     }

@@ -30,6 +30,8 @@ const SESSION_SOURCES: [&str; 4] = ["cli", "vscode", "exec", "appServer"];
 pub struct CodexConfig {
     /// The `codex` executable; a bare name is resolved through `PATH`.
     pub executable: PathBuf,
+    /// Native approval reviewer for this provider.
+    pub approvals_reviewer: Option<String>,
     /// Include models Codex hides from its default picker.
     pub include_hidden: bool,
     /// Deadline for starting the app-server and completing the handshake.
@@ -55,6 +57,7 @@ impl Default for CodexConfig {
     fn default() -> Self {
         Self {
             executable: PathBuf::from("codex"),
+            approvals_reviewer: None,
             include_hidden: false,
             startup_timeout: Duration::from_secs(30),
             request_timeout: Duration::from_secs(30),
@@ -443,6 +446,7 @@ impl Codex {
             model: settings.model.clone(),
             service_tier,
             approval_policy: permissions.and_then(|p| p.approval_policy.clone()),
+            approvals_reviewer: self.config.approvals_reviewer.clone(),
             sandbox: permissions.and_then(Permissions::mode).map(str::to_owned),
             permissions: permissions.and_then(|p| p.profile.clone()),
             config: (!config.is_empty()).then_some(config),
@@ -910,6 +914,22 @@ mod tests {
             assert_eq!(wire["sandbox"], "workspace-write");
         }
         assert!(!provider.is_connected().await);
+    }
+
+    #[tokio::test]
+    async fn approval_reviewer_is_sent_with_session_settings() {
+        let provider = Codex::new(CodexConfig {
+            approvals_reviewer: Some("auto_review".into()),
+            ..Default::default()
+        });
+        let params = provider
+            .settings_params(&session::Settings::default(), true)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(params).unwrap()["approvalsReviewer"],
+            "auto_review"
+        );
     }
 
     #[tokio::test]
