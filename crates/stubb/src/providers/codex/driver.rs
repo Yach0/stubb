@@ -243,6 +243,22 @@ impl session::Driver for CodexSession {
         })
     }
 
+    fn steer<'a>(&'a self, turn_id: &'a str, input: turn::Input) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let items: Vec<_> = input
+                .images
+                .iter()
+                .map(|image| types::UserInput::LocalImage { path: &image.path })
+                .chain([types::UserInput::Text { text: &input.text }])
+                .collect();
+            self.connection.request::<_, Value>(
+                "turn/steer",
+                &serde_json::json!({"threadId": self.thread_id, "expectedTurnId": turn_id, "input": items}),
+                self.request_timeout,
+            ).await.map(|_| ())
+        })
+    }
+
     fn send(&self, input: turn::Input) -> BoxFuture<'_, Result<turn::Receipt>> {
         Box::pin(self.start_turn(input, None))
     }
