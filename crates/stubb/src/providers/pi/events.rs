@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{history, tools};
 use crate::session::{self, Event};
@@ -170,11 +170,17 @@ impl SessionState {
             "tool_execution_update" => self.tool_update(record),
             "tool_execution_end" => self.tool_end(record),
             "compaction_start" | "compaction_end" => vec![self.compaction(kind, record)],
-            "auto_retry_start" => vec![Event::Error {
-                turn_id: self.turn_id.clone(),
-                message: text(record, "errorMessage").to_owned(),
-                retrying: true,
-            }],
+            "auto_retry_start" => vec![
+                Event::Error {
+                    turn_id: self.turn_id.clone(),
+                    message: text(record, "errorMessage").to_owned(),
+                    retrying: true,
+                },
+                Event::Raw {
+                    name: "pi/auto_retry_start".to_owned(),
+                    payload: record.clone(),
+                },
+            ],
             _ => vec![Event::Raw {
                 name: format!("pi/{kind}"),
                 payload: record.clone(),
@@ -320,7 +326,17 @@ impl SessionState {
             .get("usage")
             .filter(|usage| usage.get("totalTokens").and_then(Value::as_i64) != Some(0))
         {
-            events.push(self.usage(turn_id, usage));
+            events.push(self.usage(turn_id.clone(), usage));
+            events.push(Event::Raw {
+                name: "pi/native_usage".to_owned(),
+                payload: json!({
+                    "turnId": turn_id,
+                    "timestamp": timestamp,
+                    "provider": message["provider"],
+                    "model": message["model"],
+                    "usage": usage,
+                }),
+            });
         }
         events
     }
@@ -657,5 +673,29 @@ mod tests {
             if compaction.status == turn::CompactionStatus::Failed
                 && compaction.trigger == Some(turn::CompactionTrigger::Overflow)
                 && compaction.error.as_deref() == Some("summary failed")));
+    }
+    #[test]
+    fn native_telemetry_keeps_accounting_and_retry_fields_without_transcript_text() {
+        let mut state = SessionState::default();
+        let events = state.event(&json!({"type":"message_end","message":{
+            "role":"assistant","model":"fixture","provider":"fixture","timestamp":7,
+            "usage":{"input":10,"cacheWrite":5,"cost":{"total":0.1}},
+            "content":[{"type":"text","text":"transcript"}]
+        }}));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Raw { name, payload }
+            if name == "pi/native_usage" && payload["usage"]["cacheWrite"] == 5
+                && payload.get("content").is_none()))
+        );
+        let retry =
+            state.event(&json!({"type":"auto_retry_start","attempt":2,"errorMessage":"retry"}));
+        assert!(
+            retry
+                .iter()
+                .any(|e| matches!(e, Event::Raw { name, payload }
+            if name == "pi/auto_retry_start" && payload["attempt"] == 2))
+        );
     }
 }
